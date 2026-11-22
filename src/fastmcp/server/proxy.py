@@ -145,7 +145,9 @@ class ProxyToolManager(ToolManager, ProxyManagerMixin):
                 client_tools = await client.list_tools()
                 for tool in client_tools:
                     if tool.name not in all_tools:
-                        all_tools[tool.name] = ProxyTool.from_mcp_tool(client, tool)
+                        all_tools[tool.name] = ProxyTool.from_mcp_tool(
+                            self.client_factory, tool
+                        )
         except McpError as e:
             if e.error.code == METHOD_NOT_FOUND:
                 pass  # No tools available from proxy
@@ -348,15 +350,24 @@ class ProxyTool(Tool, MirroredComponent):
 
     task_config: TaskConfig = TaskConfig(mode="forbidden")
 
-    def __init__(self, client: Client, **kwargs: Any):
+    def __init__(self, client_factory: ClientFactoryT, **kwargs: Any):
         super().__init__(**kwargs)
-        self._client = client
+        self._client_factory = client_factory
+
+    async def _get_client(self) -> Client:
+        """Gets a client per call, so the factory decides whether calls share a session."""
+        client = self._client_factory()
+        if inspect.isawaitable(client):
+            client = await client
+        return client
 
     @classmethod
-    def from_mcp_tool(cls, client: Client, mcp_tool: mcp.types.Tool) -> ProxyTool:
+    def from_mcp_tool(
+        cls, client_factory: ClientFactoryT, mcp_tool: mcp.types.Tool
+    ) -> ProxyTool:
         """Factory method to create a ProxyTool from a raw MCP tool schema."""
         return cls(
-            client=client,
+            client_factory=client_factory,
             name=mcp_tool.name,
             title=mcp_tool.title,
             description=mcp_tool.description,
@@ -375,7 +386,8 @@ class ProxyTool(Tool, MirroredComponent):
         context: Context | None = None,
     ) -> ToolResult:
         """Executes the tool by making a call through the client."""
-        async with self._client:
+        client = await self._get_client()
+        async with client:
             context = get_context()
             # Build meta dict from request context
             meta: dict[str, Any] | None = None
@@ -397,7 +409,7 @@ class ProxyTool(Tool, MirroredComponent):
                             exclude_none=True
                         )
 
-            result = await self._client.call_tool_mcp(
+            result = await client.call_tool_mcp(
                 name=self.name, arguments=arguments, meta=meta
             )
         if result.isError:
