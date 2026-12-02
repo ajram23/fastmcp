@@ -499,7 +499,9 @@ class Client(Generic[ClientTransportT]):
         # Use a timeout to prevent hanging during cleanup if the connection is in a bad
         # state (e.g., rate-limited). The MCP SDK's transport may try to terminate the
         # session which can hang if the server is unresponsive.
-        with anyio.move_on_after(5):
+        # Shielded: in a cancelled task the lock wait would be cancelled first, leaving the
+        # session task running until the process exits.
+        with anyio.CancelScope(shield=True), anyio.move_on_after(5):
             await self._disconnect()
 
     async def _connect(self):

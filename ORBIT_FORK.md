@@ -1,7 +1,7 @@
 # Orbit fork of FastMCP
 
 This repository is a fork of [PrefectHQ/fastmcp](https://github.com/PrefectHQ/fastmcp),
-pinned to tag `v2.14.4`, carrying three changes on branch `orbit-2.14.4`:
+pinned to tag `v2.14.4`, carrying four changes on branch `orbit-2.14.4`:
 
 ## What's changed vs. upstream v2.14.4
 
@@ -45,9 +45,20 @@ behave as before.
 
 Tests: `tests/server/proxy/test_proxy_tool_client_factory.py`.
 
+**A cancelled `async with client` still stops the client's session.**
+
+`Client.__aexit__` in `src/fastmcp/client/client.py` runs its disconnect in a
+shielded cancel scope (still bounded by its 5 s timeout). Without the shield, a
+cancelled task's wait for the session lock is cancelled before the stop signal
+is set, so the session task runs until the process exits: with a client per
+call, one leaked session per cancelled call; with a shared client, a nesting
+count that never returns to zero.
+
+Tests: `tests/client/test_client_cancel_safe_exit.py`.
+
 ## Orbit tag
 
-`v2.14.4.post3` — `ProxyTool` calls its client factory per call. `v2.14.4.post2` — adds the transport-close cancel. `v2.14.4.post1` — first stable release of this backport. Named as a PEP 440
+`v2.14.4.post4` — a cancelled `async with client` stops its session. `v2.14.4.post3` — `ProxyTool` calls its client factory per call. `v2.14.4.post2` — adds the transport-close cancel. `v2.14.4.post1` — first stable release of this backport. Named as a PEP 440
 post-release of upstream `2.14.4` so that `uv-dynamic-versioning` (style=
 `pep440`, configured in upstream `pyproject.toml`) can parse it during
 `pip install` from the Git URL. A custom suffix like `v2.14.4-orbit.1`
@@ -55,13 +66,13 @@ normalizes to `2.14.4orbit1`, which is not PEP 440 compliant and breaks
 install-time version resolution.
 
 ```
-fastmcp @ git+https://github.com/ajram23/fastmcp@v2.14.4.post3
+fastmcp @ git+https://github.com/ajram23/fastmcp@v2.14.4.post4
 ```
 
 ## When to retire this fork
 
 Delete the fork and switch back to upstream PyPI `fastmcp` only on a release
-that carries all three changes. `ProxyTool` calls its client factory per call
+that carries all four changes (for the cancel-safe exit: `tests/client/test_client_cancel_safe_exit.py` passes against it). `ProxyTool` calls its client factory per call
 from upstream `v3.0.0`. The cache is native from `fastmcp>=3.2.0` (in
 `ProxyProvider` under `src/fastmcp/server/providers/proxy.py`), but the cancel
 is still missing in v3.4.11. 4.x keeps the cache, drops the `run` override
